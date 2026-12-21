@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.4 - Unreleased
+## 1.4.0 - Unreleased
 
 ### Fixed
 
