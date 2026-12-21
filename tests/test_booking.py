@@ -12,7 +12,7 @@ from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
 from homeassistant.core import SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.medi_assistant.booking import BookingManager
 from custom_components.medi_assistant.exceptions import BookingError, InvalidGrant
@@ -129,7 +129,7 @@ async def test_expired_auth_starts_reauth(booking):
     reauth.assert_called_once()
 
 
-async def test_service_response_and_account_isolation(hass, booking, enable_custom_integrations):
+async def test_service_response_and_account_isolation(hass, booking):
     manager, client, _, _, offer = booking
     other_entry = MockConfigEntry(domain="medi_assistant", title="Inne konto")
     other_entry.add_to_hass(hass)
@@ -156,7 +156,7 @@ async def test_service_response_and_account_isolation(hass, booking, enable_cust
     assert manager.owns(offer["booking_id"])
 
 
-async def test_list_offers_service_is_read_only(hass, booking, enable_custom_integrations):
+async def test_list_offers_service_is_read_only(hass, booking):
     _, client, entry, _, offer = booking
     entity = er.async_get(hass).async_get_or_create(
         "sensor", "medi_assistant", "test-search", config_entry=entry
@@ -182,7 +182,7 @@ async def test_list_offers_service_is_read_only(hass, booking, enable_custom_int
         )
 
 
-async def test_integration_setup_publishes_offers(hass, enable_custom_integrations, booking_slot):
+async def test_integration_setup_publishes_offers(hass, booking_slot):
     from custom_components.medi_assistant import MedicoverRuntimeData
 
     entry = MockConfigEntry(domain="medi_assistant", data={"access_token": "synthetic"})
@@ -227,7 +227,7 @@ async def test_integration_setup_publishes_offers(hass, enable_custom_integratio
 async def test_native_notification_reserves_exact_slot(hass, booking, booking_slot):
     hass.config.language = "pl"
     from homeassistant.core import Event
-    from pytest_homeassistant_custom_component.common import async_mock_service
+    from pytest_homeassistant.common import async_mock_service
     from custom_components.medi_assistant.coordinator import MedicoverCoordinator
 
     manager, client, entry, subentry, offer = booking
@@ -311,7 +311,7 @@ async def test_preflight_500_is_not_an_ambiguous_booking(booking):
 
 async def test_expired_native_button_reports_failure_after_offer_pruned(hass, booking):
     from homeassistant.core import Event
-    from pytest_homeassistant_custom_component.common import async_mock_service
+    from pytest_homeassistant.common import async_mock_service
     from custom_components.medi_assistant.coordinator import MedicoverCoordinator
 
     manager, client, entry, subentry, offer = booking
@@ -391,7 +391,7 @@ async def test_mobile_offers_have_exact_handles_unique_tags_and_overflow(
     hass, booking, booking_slot
 ):
     from homeassistant.core import Event
-    from pytest_homeassistant_custom_component.common import async_mock_service
+    from pytest_homeassistant.common import async_mock_service
     from custom_components.medi_assistant.coordinator import MedicoverCoordinator
 
     manager, client, entry, subentry, _ = booking
@@ -445,7 +445,7 @@ async def test_mobile_offers_have_exact_handles_unique_tags_and_overflow(
 async def test_mobile_unbookable_offer_has_no_booking_action_and_no_default_link(
     hass, booking, booking_slot
 ):
-    from pytest_homeassistant_custom_component.common import async_mock_service
+    from pytest_homeassistant.common import async_mock_service
     from custom_components.medi_assistant.coordinator import MedicoverCoordinator
 
     _, client, entry, subentry, _ = booking

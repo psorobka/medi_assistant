@@ -3,7 +3,7 @@
 # Medi Assistant — wizyty Medicover w Home Assistant
 
 [![CI](https://github.com/psorobka/medi_assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/psorobka/medi_assistant/actions/workflows/ci.yml)
-[![HACS](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
+[![Marketplace / HACS](https://img.shields.io/badge/Marketplace%20%2F%20HACS-Custom-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace/)
 
 Integracja z Medicover online24 do wyszukiwania terminów, powiadamiania o nowych
 wizytach oraz ich rezerwowania i odwoływania z Home Assistant. Obsługuje wiele
@@ -34,10 +34,23 @@ starsze wersje HA nadal mogą korzystać z integracji.
 ## Instalacja
 
 Wymagane są konto Medicover z dostępem do online24 i Home Assistant.
-Deklarowana minimalna wersja HA to **2025.2.0**; testy backendu korzystają
-z **HA 2025.12.4 / Python 3.13**.
+Deklarowana minimalna wersja HA to **2025.3.0** (API szukajek/subentries); testy backendu korzystają
+z **HA 2026.12.3 / Python 3.14**.
+Wersja minimalna wynika z używanego API; bieżący pełny zestaw testów nie sprawdza
+każdego historycznego wydania HA. [Wprowadzenie subentries w HA](https://developers.home-assistant.io/blog/2025/02/16/config-subentries/).
 
-### Przez HACS
+### Przez Marketplace (HA 2026.11+)
+
+1. Otwórz **Ustawienia → Marketplace → ⋮ → Repozytoria niestandardowe**.
+2. Dodaj `https://github.com/psorobka/medi_assistant` jako **Integrację**.
+3. Zainstaluj **Medi Assistant** i uruchom ponownie Home Assistant.
+
+Marketplace zastępuje HACS od HA 2026.11. Istniejąca instalacja i repozytorium
+niestandardowe są przenoszone automatycznie; nie trzeba ponownie dodawać kont
+ani instalować osobno karty. Plik `hacs.json` i walidacja `hacs/action` pozostają
+obsługiwane. [Migracja z HACS](https://www.home-assistant.io/integrations/marketplace/#coming-from-hacs).
+
+### Przez HACS (HA sprzed 2026.11)
 
 1. Otwórz **HACS → Integracje → ⋮ → Repozytoria niestandardowe**.
 2. Dodaj `https://github.com/psorobka/medi_assistant` jako **Integrację**.
@@ -83,7 +96,7 @@ Przycisk **Odśwież dane Medicover** pobiera ponownie listy filtrów i nazwę p
 Karta **Medi Assistant — Moje wizyty** łączy dane wszystkich kont w jednym widoku.
 Po instalacji i restarcie HA otwórz edycję dashboardu, wybierz **Dodaj kartę**
 i znajdź ją na liście. Jej moduł ładuje się automatycznie — bez osobnej instalacji
-karty w HACS ani ręcznego dodawania zasobu JavaScript.
+karty w Marketplace/HACS ani ręcznego dodawania zasobu JavaScript.
 
 Możesz też dodać kartę przez YAML:
 
@@ -313,7 +326,7 @@ W katalogu projektu uruchom:
 ./scripts/start-local-ha.ps1
 ```
 
-Skrypt uruchamia kontener `medicover-ha-local` z **HA 2025.12.4** i udostępnia
+Skrypt uruchamia starsze, ręczne środowisko `medicover-ha-local` z **HA 2025.12.4** i udostępnia
 go pod [http://localhost:8123](http://localhost:8123). Przygotowuje lokalnego
 użytkownika i dostęp przez zaufaną sieć; port jest przypisany wyłącznie do
 tego komputera. Przy pierwszym uruchomieniu Docker pobierze obraz HA.
@@ -346,7 +359,7 @@ w osobnym środowisku, poza kontenerem interaktywnego HA.
 
 ### Testy automatyczne
 
-Backend testowany jest na Pythonie **3.13**, z zależnościami z
+Backend testowany jest na **HA 2026.12.3 / Pythonie 3.14.2 lub nowszym**, z zależnościami z
 `requirements_test.txt` i `requirements_dev.txt`. W izolowanym środowisku:
 
 ```sh
@@ -355,6 +368,13 @@ pytest -q --cov --cov-report=term-missing --cov-fail-under=90
 ruff check .
 ruff format --check .
 ```
+
+Oficjalny `pytest-homeassistant` zastępuje `pytest-homeassistant-custom-component`;
+nie instaluj obu pakietów razem. Przy przejściu ze starego środowiska utwórz nowy
+virtualenv lub kontener. Wersja pakietu jest przypięta do wersji testowanego HA.
+Zależności runtime integracji pochodzą z HA (`manifest.json` ma puste `requirements`),
+a karta nie pobiera zewnętrznych bibliotek JavaScript.
+[Konfiguracja testów HA](https://contributors.home-assistant.io/marketplace/guides/testing/).
 
 Testy karty wymagają Node.js **24** i pnpm **11.25.0**:
 

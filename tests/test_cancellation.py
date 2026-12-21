@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.medi_assistant.cancellation import CancellationManager
 from custom_components.medi_assistant.services import async_setup_booking_service
@@ -93,7 +93,7 @@ async def test_missing_expired_and_failed_read(cancellation):
     client.async_cancel_appointment.assert_not_awaited()
 
 
-async def test_service_account_isolation(hass, cancellation, enable_custom_integrations):
+async def test_service_account_isolation(hass, cancellation):
     manager, client, entry, _ = cancellation
     other = MockConfigEntry(domain="medi_assistant")
     other.add_to_hass(hass)
@@ -198,7 +198,7 @@ async def test_late_cancellation_requires_explicit_confirmation(cancellation):
     client.async_cancel_appointment.assert_awaited_once_with(slot["id"])
 
 
-async def test_list_all_accounts_without_search(hass, cancellation, enable_custom_integrations):
+async def test_list_all_accounts_without_search(hass, cancellation):
     _, client, entry, _ = cancellation
     hass.config_entries.async_update_entry(entry, title="Example account")
     other = MockConfigEntry(domain="medi_assistant", title="Unavailable account")
