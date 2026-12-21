@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.4 - Unreleased
+
+### Fixed
+
+- Require Home Assistant 2025.3 or newer in Marketplace/HACS metadata: the saved-search configuration uses config subentries, which are unavailable in 2025.2.
+
+### Maintenance
+
+- Test against Home Assistant 2026.12.3 on Python 3.14 using the official pytest-homeassistant package, replacing the older custom-component test harness.
+- Replace aioresponses with Home Assistant's HTTP mocks; aioresponses 0.7.9 is incompatible with aiohttp 3.14 used by current Home Assistant.
+- Document Marketplace installation and automatic migration from HACS; the integration continues to use hacs.json and bundles its own dashboard card.
+
 ## 1.3.3 - 2026-12-21
 
 ### Fixed

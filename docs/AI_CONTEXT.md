@@ -1,8 +1,8 @@
 # Aktywne repozytorium
 
 Kod źródłowy: `custom_components/medi_assistant/`. Domena: `medi_assistant`.
-Wydanie: 1.3.3. Wersja manifestu, pyproject i cache modułu karty jest kontrolowana przez tests/test_release.py. Procedura PR → zielone CI → merge → tag/release jest w AGENTS.md; historia wydań w CHANGELOG.md.
-Testy przeglądarkowe: `playwright.config.mjs`, `tests/browser/`, opis w `docs/BROWSER_TESTS.md`; `pnpm test:browser`. Kod produktu ma wersję 1.3.3; zmiany samych testów nie wymagają wydania.
+Wersja kodu: 1.3.4 (przygotowana do wydania). Wersja manifestu, pyproject i cache modułu karty jest kontrolowana przez tests/test_release.py. Procedura PR → zielone CI → merge → tag/release jest w AGENTS.md; historia wydań w CHANGELOG.md.
+Testy przeglądarkowe: `playwright.config.mjs`, `tests/browser/`, opis w `docs/BROWSER_TESTS.md`; `pnpm test:browser`. Zmiany samych testów nie wymagają wydania.
 
 Kopia `C:/Users/Piotr/Claude/Projects/medi_assistant` z domeną `medicover`
 to odrębny, stary prototyp. Nie montuj jej w lokalnym HA ani nie przenoś
@@ -29,9 +29,16 @@ odzyskiwanie sesji na żądanie, edytowalne szukajki i opcjonalne powiadomienia.
 
 ## Środowisko i kontrola
 
-`requirements_test.txt` przypina PHACC 0.13.301 dla HA 2025.12.4 / Python 3.13.
+`requirements_test.txt` przypina oficjalny `pytest-homeassistant[bluetooth]==2026.12.3`
+dla HA 2026.12.3 / Python >=3.14.2. Zastępuje on PHACC; nie instaluj obu pakietów
+razem. Plugin ładuje się automatycznie i domyślnie włącza custom integrations;
+helpery importuj z `pytest_homeassistant.common`. Konfiguracja pytest wyłącza
+plugin respx, aby HA najpierw ustawił swój alias httpx.
+Extra bluetooth przypina zależności automatycznych mocków pakietu; nie dodaje
+Bluetooth do integracji. Testy protokołu HTTP używają `aioclient_mock` z HA,
+bo aioresponses 0.7.9 nie obsługuje aiohttp 3.14; nie dodawaj go z powrotem.
 Ruff 0.15.17 zgodnie z `requirements_dev.txt`. Testy uruchamiaj na Pythonie
-3.13 w izolowanym kontenerze `medi-assistant-tests`; Windows ma Python 3.14.
+3.14 w świeżym, izolowanym kontenerze; Windows ma Python 3.14.
 Zależności testowe nie są instalowane w kontenerze interaktywnego HA.
 
 `scripts/start-local-ha.ps1` uruchamia `medicover-ha-local` pod
@@ -57,3 +64,12 @@ Lokalny dashboard Moje wizyty: http://localhost:8123/medi-assistant/wizyty. Utwo
 - Potwierdzenie usuwania znajduje się wewnątrz wybranej szukajki; focus z preventScroll utrzymuje pozycję widoku; bez scrollIntoView. Regresje DOM i Chromium sprawdzają długą kartę, konto i ponowne odblokowanie akcji.
 
 - Regresje Chromium sprawdzają brak zmiany scrollY strony i scrollTop zagnieżdżonego dashboardu po otwarciu potwierdzenia, z przyciskiem przy dolnej krawędzi ekranu, desktop i telefon.
+
+- Marketplace jest wbudowany w HA od 2026.11 i migruje HACS automatycznie.
+  Nadal używa `hacs.json` i `hacs/action`; karta jest dostarczana przez integrację,
+  więc zmiana ścieżek `/hacsfiles/` nie dotyczy jej modułu `/medi_assistant/`.
+  Launcher ręcznego HA nadal przypina 2025.12.4; testy automatyczne i CI używają
+  2026.12.3. Nie utożsamiaj tych dwóch środowisk.
+  Minimalna wersja w `hacs.json` to 2025.3.0, bo integracja używa ConfigSubentryFlow
+  i API subentries niedostępnego w 2025.2.0. Nie jest to deklaracja pełnych testów
+  na każdej starszej wersji HA.
