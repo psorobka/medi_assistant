@@ -11,7 +11,7 @@ from custom_components.medi_assistant.button import (
     MedicoverReauthButton,
     MedicoverRefreshButton,
 )
-from custom_components.medi_assistant.exceptions import AuthError, InvalidGrant, MfaRequired
+from custom_components.medi_assistant.exceptions import InvalidGrant, MfaRequired, ReauthRequired
 
 
 @pytest.mark.asyncio
@@ -94,7 +94,7 @@ async def test_reauth_button_silent_relogin_then_refresh(hass: HomeAssistant):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "err",
-    [MfaRequired("id", "csrf", "/r"), AuthError("bad password"), InvalidGrant("no creds")],
+    [MfaRequired("id", "csrf", "/r"), ReauthRequired("sign-in rejected"), InvalidGrant("no creds")],
 )
 async def test_reauth_button_falls_back_to_interactive_reauth(hass: HomeAssistant, err):
     """If the silent re-login can't recover, start the interactive reauth flow."""

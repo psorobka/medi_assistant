@@ -5,10 +5,11 @@ import logging
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .exceptions import AuthError, InvalidGrant, MfaRequired
+from .exceptions import AuthError, InvalidGrant, MfaRequired, ReauthRequired
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -68,7 +69,7 @@ class MedicoverReauthButton(ButtonEntity):
         runtime_data = self._entry.runtime_data
         try:
             await runtime_data.auth.async_refresh_or_relogin(force=True)
-        except (MfaRequired, AuthError, InvalidGrant) as err:
+        except (MfaRequired, ReauthRequired, InvalidGrant) as err:
             # Silent recovery not possible (device not trusted / bad password / no
             # credentials) → hand off to the interactive reauth dialog.
             _LOGGER.warning(
@@ -78,6 +79,8 @@ class MedicoverReauthButton(ButtonEntity):
             )
             self._entry.async_start_reauth(self.hass)
             return
+        except AuthError as err:
+            raise HomeAssistantError("Nie udało się teraz odzyskać sesji Medicover.") from err
         # Session restored without a dialog — refresh sensors right away.
         await runtime_data.coordinator.async_request_refresh()
         _LOGGER.info("Manual re-login succeeded for account '%s'", self._entry.title)

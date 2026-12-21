@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
@@ -18,7 +19,13 @@ from custom_components.medi_assistant.api import (
     _extract_return_url_from_url,
 )
 from custom_components.medi_assistant.const import MEDICOVER_LOGIN_URL
-from custom_components.medi_assistant.exceptions import AuthError, InvalidGrant, MfaRequired
+from custom_components.medi_assistant.exceptions import (
+    AuthError,
+    InvalidGrant,
+    LoginRejected,
+    MfaRequired,
+    ReauthRequired,
+)
 
 _DEVICE_ID = "test-device-id-1234"
 _DEVICE_UA = "TestBrowser/1.0"
@@ -426,12 +433,12 @@ async def test_async_refresh_token_raises_auth_error_on_other_error():
 
 
 @pytest.mark.asyncio
-async def test_async_refresh_token_no_refresh_token_raises_auth_error():
-    """Calling async_refresh_token with no stored refresh token raises AuthError."""
+async def test_async_refresh_token_without_refresh_token_raises_invalid_grant():
+    """Calling async_refresh_token with no stored refresh token raises InvalidGrant."""
     auth, session = _make_auth()
     auth._oidc_config = _OIDC
     try:
-        with pytest.raises(AuthError):
+        with pytest.raises(InvalidGrant):
             await auth.async_refresh_token()
     finally:
         await session.close()
@@ -496,7 +503,9 @@ def _mock_get_cm(status: int, json_body: dict | None = None) -> MagicMock:
 async def test_get_retries_after_401_with_forced_refresh():
     """A 401 triggers a forced token refresh and one retry, then returns data."""
     auth, session = _make_auth()
-    auth.async_refresh_token = AsyncMock()
+    auth.async_refresh_or_relogin = AsyncMock()
+    auth._access_token = "test-token"
+    auth._expires_at = int(time.time()) + 300
     client = MedicoverClient(auth, session)
     try:
         with patch.object(
@@ -506,7 +515,9 @@ async def test_get_retries_after_401_with_forced_refresh():
         ):
             data = await client._get("https://api/x", {})
         assert data == {"ok": True}
-        auth.async_refresh_token.assert_awaited_once_with(force=True)
+        auth.async_refresh_or_relogin.assert_awaited_once_with(
+            force=True, rejected_token=auth._access_token
+        )
     finally:
         await session.close()
 
@@ -514,7 +525,9 @@ async def test_get_retries_after_401_with_forced_refresh():
 @pytest.mark.asyncio
 async def test_get_raises_apierror_on_persistent_failure():
     auth, session = _make_auth()
-    auth.async_refresh_token = AsyncMock()
+    auth.async_refresh_or_relogin = AsyncMock()
+    auth._access_token = "test-token"
+    auth._expires_at = int(time.time()) + 300
     client = MedicoverClient(auth, session)
     try:
         with patch.object(
@@ -604,3 +617,43 @@ async def test_debug_redirect_omits_login_code_and_query(caplog):
     assert code not in caplog.text
     assert "synthetic-state" not in caplog.text
     assert "signin-oidc" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_login_rejection_pauses_requests_before_escalating():
+    auth, session = _make_auth()
+    auth.set_credentials("test-user", "test-password")
+    auth._async_perform_refresh = AsyncMock(side_effect=InvalidGrant())
+    auth.async_login = AsyncMock(side_effect=LoginRejected())
+    try:
+        with patch("custom_components.medi_assistant.api.time.monotonic", return_value=100):
+            with pytest.raises(LoginRejected):
+                await auth.async_refresh_or_relogin()
+            with pytest.raises(AuthError, match="retry is paused"):
+                await auth.async_refresh_or_relogin(force=True)
+            auth.async_login.assert_awaited_once()
+        with patch("custom_components.medi_assistant.api.time.monotonic", return_value=1000):
+            with pytest.raises(ReauthRequired):
+                await auth.async_refresh_or_relogin()
+            with pytest.raises(ReauthRequired):
+                await auth.async_refresh_or_relogin()
+        assert auth.async_login.await_count == 2
+    finally:
+        await session.close()
+
+
+@pytest.mark.asyncio
+async def test_reads_recover_after_transient_auth_failures():
+    auth, session = _make_auth()
+    auth._async_perform_refresh = AsyncMock(side_effect=[AuthError("HTTP 500")] * 3 + [None])
+    client = MedicoverClient(auth, session)
+    try:
+        with patch.object(session, "get", return_value=_mock_get_cm(200, {"ok": True})) as get:
+            for _ in range(3):
+                with pytest.raises(AuthError, match="HTTP 500"):
+                    await client._get("https://api/x", {})
+            get.assert_not_called()
+            assert await client._get("https://api/x", {}) == {"ok": True}
+            get.assert_called_once()
+    finally:
+        await session.close()

@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 
 from .api import MedicoverClient
 from .cancellation import CancellationManager
-from .exceptions import ApiError, AuthError, BookingError, InvalidGrant, MfaRequired
+from .exceptions import ApiError, AuthError, BookingError, InvalidGrant, MfaRequired, ReauthRequired
 
 if TYPE_CHECKING:
     from . import MedicoverConfigEntry
@@ -147,13 +147,14 @@ class BookingManager:
                     return offer.outcome
                 slot = matches[0]
                 await self._client.async_check_booking(slot)
-            except (InvalidGrant, MfaRequired, AuthError):
+            except (InvalidGrant, MfaRequired, ReauthRequired):
                 self._entry.async_start_reauth(self._hass)
                 return result("auth_required")
             except BookingError as exc:
                 return result("preflight_failed" if exc.code == "unknown" else exc.code)
             except (
                 ApiError,
+                AuthError,
                 ClientError,
                 TimeoutError,
                 ValueError,
@@ -165,12 +166,12 @@ class BookingManager:
             offer.outcome = result("unknown")
             try:
                 await self._client.async_book_appointment(slot["bookingString"])
-            except (InvalidGrant, MfaRequired, AuthError):
+            except (InvalidGrant, MfaRequired, ReauthRequired):
                 offer.outcome = result("auth_required")
                 self._entry.async_start_reauth(self._hass)
             except BookingError as exc:
                 offer.outcome = result(exc.code)
-            except (ApiError, ClientError, TimeoutError, ValueError):
+            except (ApiError, AuthError, ClientError, TimeoutError, ValueError):
                 pass
             else:
                 offer.outcome = result("booked")

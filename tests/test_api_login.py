@@ -22,7 +22,12 @@ from custom_components.medi_assistant.const import (
     MEDICOVER_LOGIN_URL,
     MEDICOVER_MAIN_URL,
 )
-from custom_components.medi_assistant.exceptions import ApiError, AuthError, MfaRequired
+from custom_components.medi_assistant.exceptions import (
+    ApiError,
+    AuthError,
+    LoginRejected,
+    MfaRequired,
+)
 
 _DEVICE_UA = "TestBrowser/1.0"
 _TOKEN_ENDPOINT = f"{MEDICOVER_LOGIN_URL}/connect/token"
@@ -301,6 +306,8 @@ async def test_personal_data_returns_json():
     auth, session = _make_auth()
     auth._access_token = "at"
     auth._expires_at = int(time.time()) + 300
+    auth._access_token = "test-token"
+    auth._expires_at = int(time.time()) + 300
     client = MedicoverClient(auth, session)
     try:
         with patch.object(
@@ -315,7 +322,9 @@ async def test_personal_data_returns_json():
 @pytest.mark.asyncio
 async def test_personal_data_retries_after_401():
     auth, session = _make_auth()
-    auth.async_refresh_token = AsyncMock()
+    auth.async_refresh_or_relogin = AsyncMock()
+    auth._access_token = "test-token"
+    auth._expires_at = int(time.time()) + 300
     client = MedicoverClient(auth, session)
     try:
         with patch.object(
@@ -325,7 +334,9 @@ async def test_personal_data_retries_after_401():
         ):
             data = await client.async_get_personal_data()
         assert data["firstName"] == "Ola"
-        auth.async_refresh_token.assert_awaited_once_with(force=True)
+        auth.async_refresh_or_relogin.assert_awaited_once_with(
+            force=True, rejected_token=auth._access_token
+        )
     finally:
         await session.close()
 
@@ -333,7 +344,9 @@ async def test_personal_data_retries_after_401():
 @pytest.mark.asyncio
 async def test_personal_data_raises_on_persistent_error():
     auth, session = _make_auth()
-    auth.async_refresh_token = AsyncMock()
+    auth.async_refresh_or_relogin = AsyncMock()
+    auth._access_token = "test-token"
+    auth._expires_at = int(time.time()) + 300
     client = MedicoverClient(auth, session)
     try:
         with patch.object(session, "get", side_effect=[_cm(_resp(401)), _cm(_resp(500))]):
@@ -382,5 +395,16 @@ async def test_find_appointments_filters_by_end_date():
         # Only the slot on/before end_date survives the client-side filter.
         assert len(result) == 1
         assert result[0]["appointmentDate"].startswith("2026-07-01")
+    finally:
+        await session.close()
+
+
+@pytest.mark.asyncio
+async def test_login_form_reports_wrong_credentials_in_http_200():
+    auth, session = _make_auth()
+    try:
+        response = _resp(200, text="<li>The provided login credentials are incorrect</li>")
+        with pytest.raises(LoginRejected):
+            await auth._follow_redirects(response, "test-verifier")
     finally:
         await session.close()
