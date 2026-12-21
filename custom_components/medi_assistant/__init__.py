@@ -30,15 +30,15 @@ from .booking import BookingManager
 from .services import async_setup_booking_service
 from .search_services import async_setup_search_services
 from .frontend import async_setup_card
-from .exceptions import AuthError, InvalidGrant, MfaRequired
+from .exceptions import InvalidGrant, MfaRequired, ReauthRequired
 from .store import FiltersStore
-from .token_keepalive import TokenKeepAlive
 
 _LOGGER = logging.getLogger(__name__)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 PLATFORMS = [Platform.SENSOR, Platform.BUTTON]
+_SETUP_LOGIN_RETRIES = f"{DOMAIN}_setup_login_retries"
 
 
 @dataclass
@@ -48,7 +48,6 @@ class MedicoverRuntimeData:
     coordinator: MedicoverCoordinator
     filters_store: FiltersStore
     auth_session: aiohttp.ClientSession
-    keepalive: TokenKeepAlive
     booking: BookingManager
 
 
@@ -76,6 +75,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: MedicoverConfigEntry) ->
         device_ua=device_ua,
         token_update_callback=_on_tokens_updated,
     )
+    setup_retries: dict[str, float] = hass.data.setdefault(_SETUP_LOGIN_RETRIES, {})
+    auth._login_retry_at = setup_retries.get(entry.entry_id)
     auth.load_tokens(entry.data)
     # Stored credentials enable silent re-login when the refresh token dies.
     auth.set_credentials(entry.data.get(CONF_USERNAME), entry.data.get(CONF_PASSWORD))
@@ -99,12 +100,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: MedicoverConfigEntry) ->
 
         await filters_store.async_ensure(client)
 
-    except (InvalidGrant, MfaRequired, AuthError) as err:
+    except (InvalidGrant, MfaRequired, ReauthRequired) as err:
+        setup_retries.pop(entry.entry_id, None)
         # invalid_grant w/o credentials, untrusted device (MFA), or bad password
         # → genuine reauth needed.
         await auth_session.close()
         raise ConfigEntryAuthFailed from err
     except Exception as err:
+        if auth._login_retry_at is not None:
+            setup_retries[entry.entry_id] = auth._login_retry_at
         await auth_session.close()
         raise ConfigEntryNotReady from err
 
@@ -115,17 +119,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: MedicoverConfigEntry) ->
         await auth_session.close()
         raise
 
-    # Keep the short-lived refresh token alive by refreshing well before the
-    # access token expires (independent of the slot poll interval).
-    keepalive = TokenKeepAlive(hass, entry, auth)
-
+    setup_retries.pop(entry.entry_id, None)
     entry.runtime_data = MedicoverRuntimeData(
         auth=auth,
         client=client,
         coordinator=coordinator,
         filters_store=filters_store,
         auth_session=auth_session,
-        keepalive=keepalive,
         booking=coordinator.booking,
     )
 
@@ -133,10 +133,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: MedicoverConfigEntry) ->
     async_setup_search_services(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
-    # Start the keep-alive only after platforms set up — if the forward raised,
-    # there's no scheduled timer to leak.
-    keepalive.start()
-    entry.async_on_unload(keepalive.stop)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
     # Listen for taps on notification action buttons (Drzemka / Usuń). The
@@ -155,10 +151,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: MedicoverConfigEntry) ->
 async def _async_update_listener(hass: HomeAssistant, entry: MedicoverConfigEntry) -> None:
     """Reload only when the scan interval changed.
 
-    This listener fires on every config-entry update — token refreshes (~every
-    2.5 min), and subentry add/remove/edit. We must NOT reload on token saves
-    (would tear down the keep-alive). Subentry changes don't need a reload
-    either: new search sensors are added dynamically (sensor platform), removed
+    This listener fires on every config-entry update — token saves and
+    subentry add/remove/edit. New search sensors are added dynamically, removed
     ones are cleared by HA, and edits apply live. So only an options
     (scan_interval) change warrants a reload.
     """
@@ -184,6 +178,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: MedicoverConfigEntry) -
     """Revoke token when integration is deleted."""
     device_id = entry.data.get(ENTRY_DEVICE_ID, "")
     device_ua = entry.data.get(ENTRY_DEVICE_UA, _DEFAULT_UA)
+    hass.data.get(_SETUP_LOGIN_RETRIES, {}).pop(entry.entry_id, None)
     async with aiohttp.ClientSession() as session:
         auth = MedicoverAuth(session, device_id=device_id, device_ua=device_ua)
         auth.load_tokens(entry.data)

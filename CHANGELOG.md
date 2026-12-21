@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.3 - 2026-12-21
+
+### Fixed
+
+- Refresh Medicover sessions when searches and visit requests need them. Temporary errors no longer trigger reauthentication, and an ambiguous sign-in rejection is retried after a 15-minute pause.
+
 ## 1.3.2 — 2026-10-16
 
 ### Fixed

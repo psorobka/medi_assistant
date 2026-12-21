@@ -82,7 +82,6 @@ def _setup_patches(
         patch("custom_components.medi_assistant.MedicoverCoordinator", return_value=mock_coord),
         patch("aiohttp.ClientSession", side_effect=_session_factory),
         patch("aiohttp.CookieJar"),
-        patch("custom_components.medi_assistant.TokenKeepAlive"),
     ]
     return mock_auth_session, patches
 
@@ -96,7 +95,6 @@ async def test_setup_entry_sets_patient_name(hass: HomeAssistant, mock_client, p
         patch("custom_components.medi_assistant.MedicoverAuth") as MockAuth,
         patch("custom_components.medi_assistant.MedicoverClient", return_value=mock_client),
         patch("custom_components.medi_assistant.FiltersStore") as MockStore,
-        patch("custom_components.medi_assistant.TokenKeepAlive"),
         patch("aiohttp.ClientSession"),
         patch("aiohttp.CookieJar"),
     ):
@@ -131,7 +129,6 @@ async def test_unload_entry(hass: HomeAssistant, mock_client):
         patch("custom_components.medi_assistant.MedicoverAuth") as MockAuth,
         patch("custom_components.medi_assistant.MedicoverClient", return_value=mock_client),
         patch("custom_components.medi_assistant.FiltersStore") as MockStore,
-        patch("custom_components.medi_assistant.TokenKeepAlive"),
         patch("aiohttp.ClientSession"),
         patch("aiohttp.CookieJar"),
     ):
@@ -297,30 +294,3 @@ async def test_setup_mfa_required_triggers_auth_failed(hass: HomeAssistant):
 
     assert ok is False
     assert entry.state is ConfigEntryState.SETUP_ERROR
-
-
-@pytest.mark.asyncio
-async def test_setup_does_not_start_keepalive_if_platform_setup_fails(hass: HomeAssistant):
-    """If forward_entry_setups raises, the keep-alive timer must not be started
-    (otherwise a leaked async_call_later keeps refreshing a half-dead entry)."""
-    import custom_components.medi_assistant as integration
-
-    entry = _make_entry(hass)
-    _, patches = _setup_patches()
-
-    with contextlib.ExitStack() as stack:
-        for p in patches:
-            stack.enter_context(p)
-        stack.enter_context(
-            patch.object(
-                hass.config_entries,
-                "async_forward_entry_setups",
-                AsyncMock(side_effect=RuntimeError("platform boom")),
-            )
-        )
-        ka_start = integration.TokenKeepAlive.return_value.start
-        ok = await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
-
-    assert ok is False
-    assert ka_start.call_count == 0

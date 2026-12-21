@@ -265,9 +265,11 @@ Wbudowane powiadomienia szukajki zgłaszają także nowe terminy, gdy inne nadal
 
 ## Logowanie i prywatność
 
-Integracja podtrzymuje krótką sesję Medicover i próbuje automatycznie zalogować
-się ponownie przy odrzuconym odświeżeniu tokena. Jeśli automatyczne odnowienie
-się nie powiedzie, HA poprosi o ponowne uwierzytelnienie.
+Integracja odnawia sesję Medicover, kiedy szukajka lub karta potrzebuje danych.
+Jeśli odświeżenie tokena zostanie odrzucone, integracja próbuje zalogować się
+automatycznie. Po komunikacie o błędnych danych lub chwilowej blokadzie
+integracja wstrzymuje automatyczne próby na 15 minut. HA prosi o ponowne
+uwierzytelnienie, gdy Medicover wymaga kodu lub ponownie odrzuca logowanie.
 
 Hasło, tokeny i ciasteczka sesji są przechowywane w konfiguracji Home Assistant.
 Eksport diagnostyczny usuwa z nich dane uwierzytelniające. Połączenia z usługą

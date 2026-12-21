@@ -12,7 +12,7 @@ from aiohttp import ClientError
 from homeassistant.core import HomeAssistant
 
 from .api import MedicoverClient
-from .exceptions import ApiError, AuthError, BookingError, InvalidGrant, MfaRequired
+from .exceptions import ApiError, AuthError, BookingError, InvalidGrant, MfaRequired, ReauthRequired
 
 if TYPE_CHECKING:
     from . import MedicoverConfigEntry
@@ -75,9 +75,9 @@ class CancellationManager:
         async with self._lock:
             try:
                 slots = await self._read()
-            except (InvalidGrant, MfaRequired, AuthError):
+            except (InvalidGrant, MfaRequired, ReauthRequired):
                 return self._reauth() | {"appointments": []}
-            except (ApiError, ClientError, TimeoutError, ValueError, KeyError):
+            except (ApiError, AuthError, ClientError, TimeoutError, ValueError, KeyError):
                 return result("read_failed") | {"appointments": []}
             now = monotonic()
             self._handles = {key: item for key, item in self._handles.items() if item.expires > now}
@@ -125,9 +125,9 @@ class CancellationManager:
                 return handle.outcome
             try:
                 slots = await self._read()
-            except (InvalidGrant, MfaRequired, AuthError):
+            except (InvalidGrant, MfaRequired, ReauthRequired):
                 return self._reauth()
-            except (ApiError, ClientError, TimeoutError, ValueError, KeyError):
+            except (ApiError, AuthError, ClientError, TimeoutError, ValueError, KeyError):
                 return result("read_failed")
             matches = [slot for slot in slots if identity(slot) == handle.identity]
             if len(matches) != 1:
@@ -141,11 +141,11 @@ class CancellationManager:
             handle.outcome = result("unknown")
             try:
                 await self._client.async_cancel_appointment(matches[0]["id"])
-            except (InvalidGrant, MfaRequired, AuthError):
+            except (InvalidGrant, MfaRequired, ReauthRequired):
                 handle.outcome = self._reauth()
             except BookingError as exc:
                 handle.outcome = result(exc.code if exc.code in MESSAGES else "rejected")
-            except (ApiError, ClientError, TimeoutError, ValueError):
+            except (ApiError, AuthError, ClientError, TimeoutError, ValueError):
                 pass
             else:
                 handle.outcome = result("cancelled")

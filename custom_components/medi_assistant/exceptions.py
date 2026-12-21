@@ -5,6 +5,14 @@ class AuthError(Exception):
     """Authentication failed."""
 
 
+class LoginRejected(AuthError):
+    """Medicover reported invalid credentials or a temporary sign-in block."""
+
+
+class ReauthRequired(AuthError):
+    """The account needs user intervention before it can recover its session."""
+
+
 class MfaRequired(Exception):
     """MFA is required — holds interim context for async_submit_mfa."""
 

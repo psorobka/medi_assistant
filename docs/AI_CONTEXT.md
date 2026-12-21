@@ -1,13 +1,13 @@
 # Aktywne repozytorium
 
 Kod źródłowy: `custom_components/medi_assistant/`. Domena: `medi_assistant`.
-Wydanie: 1.3.2. Wersja manifestu, pyproject i cache modułu karty jest kontrolowana przez tests/test_release.py. Procedura PR → zielone CI → merge → tag/release jest w AGENTS.md; historia wydań w CHANGELOG.md.
-Testy przeglądarkowe: `playwright.config.mjs`, `tests/browser/`, opis w `docs/BROWSER_TESTS.md`; `pnpm test:browser`. Kod produktu ma wersję 1.3.2; zmiany samych testów nie wymagają wydania.
+Wydanie: 1.3.3. Wersja manifestu, pyproject i cache modułu karty jest kontrolowana przez tests/test_release.py. Procedura PR → zielone CI → merge → tag/release jest w AGENTS.md; historia wydań w CHANGELOG.md.
+Testy przeglądarkowe: `playwright.config.mjs`, `tests/browser/`, opis w `docs/BROWSER_TESTS.md`; `pnpm test:browser`. Kod produktu ma wersję 1.3.3; zmiany samych testów nie wymagają wydania.
 
 Kopia `C:/Users/Piotr/Claude/Projects/medi_assistant` z domeną `medicover`
 to odrębny, stary prototyp. Nie montuj jej w lokalnym HA ani nie przenoś
 z niej całych modułów auth/config flow. Właściwe repo ma własne logowanie,
-podtrzymanie sesji, edytowalne szukajki i opcjonalne powiadomienia.
+odzyskiwanie sesji na żądanie, edytowalne szukajki i opcjonalne powiadomienia.
 
 ## Rezerwacja
 

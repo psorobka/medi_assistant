@@ -30,7 +30,15 @@ from .const import (
     MEDICOVER_MAIN_URL,
     OIDC_DISCOVERY_URL,
 )
-from .exceptions import ApiError, AuthError, BookingError, InvalidGrant, MfaRequired
+from .exceptions import (
+    ApiError,
+    AuthError,
+    BookingError,
+    InvalidGrant,
+    LoginRejected,
+    MfaRequired,
+    ReauthRequired,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -89,10 +97,10 @@ class MedicoverAuth:
         # from a clean, known-good state instead of a drifted runtime jar.
         self._good_cookies: dict[str, str] = {}
 
-        # Serializes token refresh/re-login so the keep-alive timer and the
-        # coordinator poll (which can fire in the same ~30s window) never POST
-        # the same refresh token twice (Medicover rotates it → invalid_grant).
+        # One token refresh or automatic login per account at a time.
         self._refresh_lock = asyncio.Lock()
+        self._login_retry_at: float | None = None
+        self._reauth_required = False
 
         # Optional stored credentials for silent re-login (medichaser model).
         self._username: str | None = None
@@ -311,9 +319,14 @@ class MedicoverAuth:
             await asyncio.sleep(1)
             resp = await self._session.get(location, headers=html_headers, allow_redirects=False)
 
+        _LOGGER.warning("Medicover sign-in did not complete (HTTP %d)", resp.status)
         if resp.status not in (200, 302):
             raise AuthError(f"Login failed after redirects, status={resp.status}")
         if resp.status == 200:
+            page = await resp.text()
+            if "the provided login credentials are incorrect" in page.casefold():
+                _LOGGER.warning("Medicover rejected credentials or temporarily blocked sign-in")
+                raise LoginRejected("Medicover rejected sign-in")
             raise AuthError("Login failed — unexpected final page")
         raise AuthError("Too many redirects during login")
 
@@ -408,7 +421,7 @@ class MedicoverAuth:
     async def _async_perform_refresh(self) -> None:
         _LOGGER.debug("Refreshing access token")
         if not self._refresh_token_val:
-            raise AuthError("No refresh token available")
+            raise InvalidGrant("No refresh token available")
         oidc = await self.async_get_oidc_config()
         headers = _build_base_headers(self._device_ua)  # no auth header
         headers["Content-Type"] = "application/x-www-form-urlencoded"
@@ -427,42 +440,51 @@ class MedicoverAuth:
             data = json.loads(raw)
         except json.JSONDecodeError as err:
             raise AuthError(f"Token endpoint returned non-JSON (status={status})") from err
+        if not isinstance(data, dict):
+            raise AuthError(f"Invalid token refresh response (HTTP {status})")
         if "error" in data:
-            err_desc = data.get("error_description", data["error"])
-            if data["error"] == "invalid_grant":
+            if status in (200, 400) and data["error"] == "invalid_grant":
                 _LOGGER.info("Refresh token rejected (invalid_grant) — will try silent re-login")
                 raise InvalidGrant("Refresh token expired or revoked")
-            raise AuthError(f"Token refresh failed: {err_desc}")
+            raise AuthError(f"Token refresh failed (HTTP {status})")
+        if status != 200 or not data.get("access_token") or not data.get("refresh_token"):
+            raise AuthError(f"Invalid token refresh response (HTTP {status})")
         _LOGGER.info("Access token refreshed successfully")
         await self._save_tokens(data)
 
-    async def async_refresh_or_relogin(self, force: bool = False) -> None:
-        """Refresh the access token; on invalid_grant, attempt a silent re-login.
-
-        Mirrors medichaser: a rejected refresh token is recovered by a full
-        login. On a trusted device (same device_id), the login completes without
-        MFA. Propagates MfaRequired (device not trusted → needs interactive
-        reauth) or AuthError (bad stored password); re-raises InvalidGrant if no
-        credentials are stored.
-
-        `force=True` refreshes even if the token still looks clock-valid — used by
-        the manual "re-login" button to recover a session the server rejected.
-        """
+    async def async_refresh_or_relogin(
+        self, force: bool = False, *, rejected_token: str | None = None
+    ) -> None:
+        """Recover the session as needed, sharing retries across account requests."""
         async with self._refresh_lock:
-            if not force and self.is_token_valid():
-                return  # another task already refreshed while we waited
+            if self.is_token_valid() and (
+                not force or (rejected_token is not None and rejected_token != self._access_token)
+            ):
+                return
+            if self._reauth_required:
+                raise ReauthRequired("Medicover requires user action")
+            if self._login_retry_at is not None and time.monotonic() < self._login_retry_at:
+                raise AuthError("Medicover sign-in retry is paused")
             try:
                 await self._async_perform_refresh()
-                return
             except InvalidGrant:
                 if not (self._username and self._password):
                     raise
-            _LOGGER.warning("Refresh token rejected — attempting silent re-login (trusted device)")
-            # Re-seed the jar from the known-good snapshot so the re-login starts
-            # from the same clean state a restart would give it (see method docstring).
-            self._reset_session_cookies()
-            await self.async_login(self._username, self._password)
-            _LOGGER.info("Silent re-login succeeded — session restored without reauth")
+                _LOGGER.warning("Refresh token rejected; trying automatic sign-in")
+                self._reset_session_cookies()
+                try:
+                    await self.async_login(self._username, self._password)
+                except LoginRejected as err:
+                    if self._login_retry_at is not None:
+                        self._reauth_required = True
+                        raise ReauthRequired("Medicover repeatedly rejected sign-in") from err
+                    self._login_retry_at = time.monotonic() + 15 * 60
+                    raise
+                except MfaRequired:
+                    self._reauth_required = True
+                    raise
+                _LOGGER.info("Automatic Medicover sign-in succeeded")
+            self._login_retry_at = None
 
     async def async_logout(self) -> None:
         if not self._refresh_token_val:
@@ -506,30 +528,22 @@ class MedicoverClient:
         self._auth = auth
         self._session = session
 
-    async def _get(self, url: str, params: dict[str, Any]) -> dict[str, Any]:
+    async def _get(self, url: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        if not self._auth.is_token_valid():
+            await self._auth.async_refresh_or_relogin()
         for attempt in range(2):
+            token = self._auth._access_token
             headers = self._auth.get_headers()
             async with self._session.get(url, params=params, headers=headers) as resp:
-                if resp.status in (401, 403) and attempt == 0:
-                    await self._auth.async_refresh_token(force=True)
-                    continue
-                if resp.status != 200:
-                    raise ApiError(f"API {resp.status} for {url}")
-                return await resp.json(content_type=None)
-        raise ApiError(f"Request failed after retry: {url}")
+                if resp.status not in (401, 403) or attempt:
+                    if resp.status != 200:
+                        raise ApiError(f"API read failed (HTTP {resp.status})")
+                    return await resp.json(content_type=None)
+            await self._auth.async_refresh_or_relogin(force=True, rejected_token=token)
+        raise ApiError("API read failed after retry")
 
     async def async_get_personal_data(self) -> dict[str, Any]:
-        url = f"{MEDICOVER_API_URL}/personal-data/api/personal"
-        for attempt in range(2):
-            headers = self._auth.get_headers()
-            async with self._session.get(url, headers=headers) as resp:
-                if resp.status in (401, 403) and attempt == 0:
-                    await self._auth.async_refresh_token(force=True)
-                    continue
-                if resp.status != 200:
-                    raise ApiError(f"personal-data returned {resp.status}")
-                return await resp.json(content_type=None)
-        raise ApiError("personal-data request failed")
+        return await self._get(f"{MEDICOVER_API_URL}/personal-data/api/personal")
 
     async def _async_appointment_write(
         self, path: str, payload: dict[str, Any] | None = None, *, method: str = "POST"
@@ -548,7 +562,7 @@ class MedicoverClient:
             ) as response:
                 if response.status == 401:
                     if attempt:
-                        raise InvalidGrant("Booking authorization expired")
+                        raise AuthError("Appointment write rejected after session recovery")
                 elif response.status >= 500:
                     raise BookingError("unknown")
                 elif response.status >= 400:
@@ -577,7 +591,7 @@ class MedicoverClient:
                     return await response.json()
             if self._auth._access_token == token:
                 await self._auth.async_refresh_or_relogin(force=True)
-        raise InvalidGrant("Booking authorization expired")
+        raise AuthError("Appointment write rejected after session recovery")
 
     async def async_get_planned_appointments(self) -> list[dict[str, Any]]:
         """Read all pages; never confuse search availability with booked visits."""
